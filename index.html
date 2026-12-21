@@ -370,10 +370,8 @@
                 const mileageText = String(item?.mileage ?? '').replace(/[^\d.-]/g, '');
                 const mileage = mileageText ? Number(mileageText) : Number.NaN;
 
-                const matchesSearch = 
-                    brand.toLowerCase().includes(state.searchKeyword.toLowerCase()) ||
-                    model.toLowerCase().includes(state.searchKeyword.toLowerCase()) ||
-                    year.toString().includes(state.searchKeyword);
+                const query = String(state.searchKeyword || '').trim().toLocaleLowerCase();
+                const matchesSearch = !query || [brand, model, year, getCaseId(item), item?.customer || item?.Customer || '', item?.mileage || ''].some(value => String(value ?? '').toLocaleLowerCase().includes(query));
                 
                 const matchesBrand = !state.selectedBrand || brand === state.selectedBrand;
                 const matchesModel = !state.selectedModel || model === state.selectedModel;
@@ -566,16 +564,11 @@
                         <div class="flex items-center space-x-2 w-full md:w-auto">
                             <i class="fa-solid fa-filter text-blue-600"></i>
                             <h2 class="text-base font-semibold text-slate-800">ค้นหาและกรองรุ่นรถ</h2>
-                            <span class="text-xs text-slate-500 font-normal">(${filteredCases.length} รายการ)</span>
+                            <span id="filtered-case-count" class="text-xs text-slate-500 font-normal">(${filteredCases.length} รายการ)</span>
                         </div>
-                        ${hasActiveFilters ? `
-                            <button 
-                                onclick="handleResetFilters()"
-                                class="text-xs text-red-600 hover:text-red-800 font-medium flex items-center self-end md:self-auto"
-                            >
-                                <i class="fa-solid fa-rotate-left mr-1"></i> ล้างตัวกรองทั้งหมด
-                            </button>
-                        ` : ''}
+                        <button id="reset-filters-button" onclick="handleResetFilters()" class="text-xs text-red-600 hover:text-red-800 font-medium flex items-center self-end md:self-auto ${hasActiveFilters ? '' : 'hidden'}">
+                            <i class="fa-solid fa-rotate-left mr-1"></i> ล้างตัวกรองทั้งหมด
+                        </button>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -585,9 +578,9 @@
                                 <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
                                 <input 
                                     type="text"
-                                    value="${state.searchKeyword}"
+                                    value="${escapeHtml(state.searchKeyword)}"
                                     oninput="handleSearchInput(this.value)"
-                                    placeholder="เช่น Toyota, Civic, 2022..."
+                                    placeholder=""
                                     class="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
                                 />
                             </div>
@@ -1160,7 +1153,9 @@
                                         <input
                                             type="text"
                                             name="mileage"
-                                            value="${item.mileage || ''}"
+                                            value="${formatMileageValue(item.mileage || '')}"
+                                            oninput="formatMileageInput(this)"
+                                            inputmode="numeric"
                                             placeholder=""
                                             class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                                         />
@@ -1379,9 +1374,9 @@
                     ${renderHeaderHTML()}
                     ${renderHeroHTML()}
                     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                        ${renderFiltersHTML(filteredCases)}
-                        ${renderGalleryHTML(currentCases)}
-                        ${renderPaginationHTML(filteredCases.length, totalPages)}
+                        <div id="filters-panel">${renderFiltersHTML(filteredCases)}</div>
+                        <div id="case-gallery">${renderGalleryHTML(currentCases)}</div>
+                        <div id="case-pagination">${renderPaginationHTML(filteredCases.length, totalPages)}</div>
                     </main>
                 </div>
                 <footer class="bg-slate-900 text-slate-400 py-6 border-t border-slate-800 mt-12 text-center text-xs">
@@ -1726,25 +1721,26 @@
             showToast('ออกจากระบบเรียบร้อย');
         }
 
+        function updateFilteredCaseResults() {
+            const filteredCases = getFilteredCases();
+            const totalPages = Math.max(1, Math.ceil(filteredCases.length / ITEMS_PER_PAGE));
+            state.currentPage = Math.min(state.currentPage, totalPages);
+            const startIdx = (state.currentPage - 1) * ITEMS_PER_PAGE;
+            const currentCases = filteredCases.slice(startIdx, startIdx + ITEMS_PER_PAGE);
+            const count = document.getElementById('filtered-case-count');
+            const gallery = document.getElementById('case-gallery');
+            const pagination = document.getElementById('case-pagination');
+            const resetButton = document.getElementById('reset-filters-button');
+            if (count) count.textContent = '(' + filteredCases.length + ' รายการ)';
+            if (gallery) gallery.innerHTML = renderGalleryHTML(currentCases);
+            if (pagination) pagination.innerHTML = renderPaginationHTML(filteredCases.length, totalPages);
+            if (resetButton) resetButton.classList.toggle('hidden', !Boolean(state.searchKeyword || state.selectedBrand || state.selectedModel || state.selectedYear || state.selectedMileageMin || state.selectedMileageMax));
+        }
+
         function handleSearchInput(val) {
             state.searchKeyword = val;
             state.currentPage = 1;
-
-            // renderApp() rebuilds the search input, which normally causes the
-            // browser to lose focus after every keystroke. Restore focus and
-            // caret position immediately after rendering so typing can continue.
-            const cursorPosition = val.length;
-            renderApp();
-
-            requestAnimationFrame(() => {
-                const input = document.querySelector('input[oninput="handleSearchInput(this.value)"]');
-                if (input) {
-                    input.focus();
-                    try {
-                        input.setSelectionRange(cursorPosition, cursorPosition);
-                    } catch (_) {}
-                }
-            });
+            updateFilteredCaseResults();
         }
 
         function handleBrandChange(val) {
@@ -1764,6 +1760,24 @@
             state.selectedYear = val;
             state.currentPage = 1;
             renderApp();
+        }
+
+        function formatMileageValue(value) {
+            const digits = String(value ?? '').replace(/[^\\d]/g, '');
+            return digits ? Number(digits).toLocaleString('en-US') : '';
+        }
+
+        function formatMileageInput(input) {
+            const cursor = input.selectionStart ?? input.value.length;
+            const digitsBeforeCursor = input.value.slice(0, cursor).replace(/[^\\d]/g, '').length;
+            input.value = formatMileageValue(input.value);
+            let nextCursor = 0;
+            let seenDigits = 0;
+            while (nextCursor < input.value.length && seenDigits < digitsBeforeCursor) {
+                if (/\\d/.test(input.value[nextCursor])) seenDigits++;
+                nextCursor++;
+            }
+            input.setSelectionRange(nextCursor, nextCursor);
         }
 
         function handleMileageRangeChange(bound, val) {
@@ -2009,7 +2023,7 @@
                 const brand = formData.get('brand');
                 const model = formData.get('model');
                 const year = formData.get('year');
-                const mileage = formData.get('mileage');
+                const mileage = formatMileageValue(formData.get('mileage'));
                 const imageUrlsText = formData.get('imageUrls') || '';
 
                 const urls = imageUrlsText.split('\n').map(u => u.trim()).filter(Boolean);
@@ -2100,7 +2114,7 @@
                 brand: String(formData.get('brand') || ''),
                 model: String(formData.get('model') || ''),
                 year: String(formData.get('year') || ''),
-                mileage: String(formData.get('mileage') || ''),
+                mileage: formatMileageValue(formData.get('mileage')),
                 low_before: String(formData.get('lowBefore') || ''),
                 low_after: String(formData.get('lowAfter') || ''),
                 high_before: String(formData.get('highBefore') || ''),
