@@ -1763,18 +1763,18 @@
         }
 
         function formatMileageValue(value) {
-            const digits = String(value ?? '').replace(/[^\\d]/g, '');
+            const digits = String(value ?? '').replace(/[^\d]/g, '');
             return digits ? Number(digits).toLocaleString('en-US') : '';
         }
 
         function formatMileageInput(input) {
             const cursor = input.selectionStart ?? input.value.length;
-            const digitsBeforeCursor = input.value.slice(0, cursor).replace(/[^\\d]/g, '').length;
+            const digitsBeforeCursor = input.value.slice(0, cursor).replace(/[^\d]/g, '').length;
             input.value = formatMileageValue(input.value);
             let nextCursor = 0;
             let seenDigits = 0;
             while (nextCursor < input.value.length && seenDigits < digitsBeforeCursor) {
-                if (/\\d/.test(input.value[nextCursor])) seenDigits++;
+                if (/\d/.test(input.value[nextCursor])) seenDigits++;
                 nextCursor++;
             }
             input.setSelectionRange(nextCursor, nextCursor);
