@@ -980,7 +980,7 @@
                                                             <span class="text-[11px] text-slate-500">${user.qr_active ? 'มี QR ที่ใช้ได้' : 'ยังไม่มี QR'}</span>
                                                             <div class="flex gap-2">
                                                                 ${user.role === 'user' ? `
-                                                                    <button type="button" onclick="handleGenerateUserQr('${escapeHtml(user.username)}')" ${user.active ? '' : 'disabled'} class="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-lg text-xs">${user.qr_active ? 'ออก QR ใหม่' : 'สร้าง QR'}</button>
+                                                                    <button type="button" onclick="handleOpenUserQr('${escapeHtml(user.username)}')" ${user.active ? '' : 'disabled'} class="px-3 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-lg text-xs">${user.qr_active ? (hasSavedUserQr(user.username) ? 'ดู QR' : 'ออก QR ใหม่') : 'สร้าง QR'}</button>
                                                                     ${user.qr_active ? `<button type="button" onclick="handleRevokeUserQr('${escapeHtml(user.username)}')" class="px-3 py-2 bg-white border border-red-200 text-red-700 hover:bg-red-50 rounded-lg text-xs">ปิด QR</button>` : ''}
                                                                 ` : '<span class="text-[11px] text-slate-400">QR ใช้ได้กับผู้ใช้ทั่วไป</span>'}
                                                             </div>
@@ -1515,6 +1515,26 @@
             }
         }
 
+        const USER_QR_CACHE_KEY = 'air4_user_qr_tokens';
+
+        function getSavedUserQrToken(username) {
+            try {
+                const tokens = JSON.parse(localStorage.getItem(USER_QR_CACHE_KEY) || '{}');
+                return typeof tokens[username] === 'string' ? tokens[username] : '';
+            } catch (_) { return ''; }
+        }
+
+        function hasSavedUserQr(username) { return Boolean(getSavedUserQrToken(username)); }
+
+        function handleOpenUserQr(username) {
+            const token = getSavedUserQrToken(username);
+            if (!token) { handleGenerateUserQr(username); return; }
+            const loginUrl = new URL(window.location.href);
+            loginUrl.hash = 'qr=' + encodeURIComponent(token);
+            state.qrLogin = { username, url: loginUrl.toString() };
+            renderApp();
+            requestAnimationFrame(drawUserQr);
+        }
         function drawUserQr() {
             if (!state.qrLogin) return;
             const container = document.getElementById('user-qr-code');
@@ -1569,6 +1589,9 @@
                 });
                 const result = await response.json().catch(() => ({}));
                 if (!response.ok) throw new Error(result.detail || 'สร้าง QR ไม่สำเร็จ');
+                const cachedTokens = JSON.parse(localStorage.getItem(USER_QR_CACHE_KEY) || '{}');
+                cachedTokens[result.username] = result.qr_token;
+                localStorage.setItem(USER_QR_CACHE_KEY, JSON.stringify(cachedTokens));
                 const loginUrl = new URL(window.location.href);
                 loginUrl.hash = 'qr=' + encodeURIComponent(result.qr_token);
                 state.qrLogin = { username: result.username, url: loginUrl.toString() };
@@ -1590,6 +1613,9 @@
                 const result = await response.json().catch(() => ({}));
                 if (!response.ok) throw new Error(result.detail || 'ปิด QR ไม่สำเร็จ');
                 if (state.qrLogin?.username === username) state.qrLogin = null;
+                const cachedTokens = JSON.parse(localStorage.getItem(USER_QR_CACHE_KEY) || '{}');
+                delete cachedTokens[username];
+                localStorage.setItem(USER_QR_CACHE_KEY, JSON.stringify(cachedTokens));
                 await refreshAdminUsers();
                 showToast('ปิด QR เรียบร้อย');
             } catch (err) {
